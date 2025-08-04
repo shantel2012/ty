@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "../supabaseClient";
 import ParkingMap from "../components/ParkingMap";
-import LocationService from "../services/locationService";
+import LocationService from "../services/LocationService";
 
 export default function ListSpace() {
   const [formData, setFormData] = useState({
@@ -167,129 +167,140 @@ export default function ListSpace() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 bg-white rounded shadow mt-8">
-      <h1 className="text-3xl font-bold mb-6">List Your Parking Space</h1>
+    <div className="min-h-screen bg-gray-50">
+      <div className="container-responsive py-6 sm:py-8 lg:py-12">
+        <div className="card-responsive">
+          <h1 className="text-responsive-lg font-bold mb-6 sm:mb-8">List Your Parking Space</h1>
 
-      {submitted && (
-        <div className="text-green-600 font-semibold mb-6">
-          ✅ Your parking space has been listed!
-        </div>
-      )}
+          {submitted && (
+            <div className="text-green-600 font-semibold mb-4 sm:mb-6 p-3 sm:p-4 bg-green-50 border border-green-200 rounded-lg">
+              ✅ Your parking space has been listed!
+            </div>
+          )}
 
-      {/* Location Status */}
-      {locationError && (
-        <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded mb-6">
-          <p className="font-semibold">📍 Location Access:</p>
-          <p>{locationError}</p>
-          <p className="text-sm mt-1">You can still view all parking spaces, but location-based features will be limited.</p>
-        </div>
-      )}
+          {/* Location Status */}
+          {locationError && (
+            <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-3 py-2 sm:px-4 sm:py-3 rounded-lg mb-4 sm:mb-6">
+              <p className="font-semibold text-sm sm:text-base">📍 Location Access:</p>
+              <p className="text-sm sm:text-base">{locationError}</p>
+              <p className="text-xs sm:text-sm mt-1">You can still view all parking spaces, but location-based features will be limited.</p>
+            </div>
+          )}
 
-      {userLocation && (
-        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6">
-          <p className="font-semibold">📍 Your Location Detected</p>
-          <p className="text-sm">
-            Latitude: {userLocation.latitude.toFixed(4)}, Longitude: {userLocation.longitude.toFixed(4)}
-            {nearbySpaces.length > 0 && ` • Found ${nearbySpaces.length} nearby parking spaces`}
-          </p>
-        </div>
-      )}
+          {userLocation && (
+            <div className="bg-green-100 border border-green-400 text-green-700 px-3 py-2 sm:px-4 sm:py-3 rounded-lg mb-4 sm:mb-6">
+              <p className="font-semibold text-sm sm:text-base">📍 Your Location Detected</p>
+              <p className="text-xs sm:text-sm">
+                Latitude: {userLocation.latitude.toFixed(4)}, Longitude: {userLocation.longitude.toFixed(4)}
+                {nearbySpaces.length > 0 && ` • Found ${nearbySpaces.length} nearby parking spaces`}
+              </p>
+            </div>
+          )}
 
-      <form onSubmit={handleSubmit} className="space-y-4 mb-8">
-        <div>
-          <label className="block mb-1 font-medium">Space Name</label>
-          <input
-            type="text"
-            name="name"
-            value={formData.name}
-            onChange={handleChange}
-            required
-            className="w-full border px-3 py-2 rounded"
-            placeholder="e.g. Main Street Lot"
-          />
-        </div>
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6 mb-6 sm:mb-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+              <div>
+                <label className="block mb-1 sm:mb-2 font-medium text-sm sm:text-base">Space Name</label>
+                <input
+                  type="text"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  required
+                  className="input-responsive"
+                  placeholder="e.g. Main Street Lot"
+                />
+              </div>
 
-        <div>
-          <label className="block mb-1 font-medium">Location</label>
-          <input
-            type="text"
-            name="location"
-            value={formData.location}
-            onChange={handleChange}
-            required
-            className="w-full border px-3 py-2 rounded"
-            placeholder="e.g. Mufakose, Harare or 123 High Street"
-          />
-        </div>
+              <div>
+                <label className="block mb-1 sm:mb-2 font-medium text-sm sm:text-base">Location</label>
+                <input
+                  type="text"
+                  name="location"
+                  value={formData.location}
+                  onChange={handleChange}
+                  required
+                  className="input-responsive"
+                  placeholder="e.g. Mufakose, Harare or 123 High Street"
+                />
+              </div>
+            </div>
 
-        <div>
-          <label className="block mb-1 font-medium">Price per hour ($)</label>
-          <input
-            type="number"
-            name="price"
-            value={formData.price}
-            onChange={handleChange}
-            required
-            min="1"
-            max="10"
-            step="0.5"
-            className="w-full border px-3 py-2 rounded"
-          />
-        </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+              <div>
+                <label className="block mb-1 sm:mb-2 font-medium text-sm sm:text-base">Price per hour ($)</label>
+                <input
+                  type="number"
+                  name="price"
+                  value={formData.price}
+                  onChange={handleChange}
+                  required
+                  min="1"
+                  max="10"
+                  step="0.5"
+                  className="input-responsive"
+                  placeholder="e.g. 2.50"
+                />
+              </div>
+              
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="btn-responsive bg-blue-600 text-white hover:bg-blue-700 w-full sm:w-auto"
+                >
+                  Submit Listing
+                </button>
+              </div>
+            </div>
+          </form>
 
-        <button
-          type="submit"
-          className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition"
-        >
-          Submit Listing
-        </button>
-      </form>
-
-      {/* View Toggle */}
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-semibold">Available Parking Spaces</h2>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setMapView('list')}
-            className={`px-4 py-2 rounded transition ${
-              mapView === 'list' 
-                ? 'bg-blue-600 text-white' 
-                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            📋 List View
-          </button>
-          <button
-            onClick={() => setMapView('map')}
-            className={`px-4 py-2 rounded transition ${
-              mapView === 'map' 
-                ? 'bg-blue-600 text-white' 
-                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            🗺️ Map View
-          </button>
-        </div>
-      </div>
-
-      {/* Search Radius Control */}
-      {userLocation && mapView === 'map' && (
-        <div className="mb-4">
-          <label className="block mb-2 font-medium">Search Radius: {searchRadius} km</label>
-          <input
-            type="range"
-            min="1"
-            max="20"
-            value={searchRadius}
-            onChange={(e) => setSearchRadius(parseInt(e.target.value))}
-            className="w-full"
-          />
-          <div className="flex justify-between text-sm text-gray-600 mt-1">
-            <span>1 km</span>
-            <span>20 km</span>
+          {/* View Toggle */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 sm:mb-6 gap-3 sm:gap-0">
+            <h2 className="text-responsive-md font-semibold">Available Parking Spaces</h2>
+            <div className="flex gap-2 w-full sm:w-auto">
+              <button
+                onClick={() => setMapView('list')}
+                className={`btn-responsive flex-1 sm:flex-none transition ${
+                  mapView === 'list' 
+                    ? 'bg-blue-600 text-white' 
+                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                }`}
+              >
+                <span className="hidden sm:inline">📋 List View</span>
+                <span className="sm:hidden">📋 List</span>
+              </button>
+              <button
+                onClick={() => setMapView('map')}
+                className={`btn-responsive flex-1 sm:flex-none transition ${
+                  mapView === 'map' 
+                    ? 'bg-blue-600 text-white' 
+                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                }`}
+              >
+                <span className="hidden sm:inline">🗺️ Map View</span>
+                <span className="sm:hidden">🗺️ Map</span>
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+
+          {/* Search Radius Control */}
+          {userLocation && mapView === 'map' && (
+            <div className="mb-4 sm:mb-6 p-3 sm:p-4 bg-gray-50 rounded-lg">
+              <label className="block mb-2 font-medium text-sm sm:text-base">Search Radius: {searchRadius} km</label>
+              <input
+                type="range"
+                min="1"
+                max="20"
+                value={searchRadius}
+                onChange={(e) => setSearchRadius(parseInt(e.target.value))}
+                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+              />
+              <div className="flex justify-between text-xs sm:text-sm text-gray-600 mt-1">
+                <span>1 km</span>
+                <span>20 km</span>
+              </div>
+            </div>
+          )}
 
       {loading ? (
         <div className="flex justify-center items-center py-8">
@@ -396,6 +407,11 @@ export default function ListSpace() {
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }
+
+
+

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "../supabaseClient";
 import ParkingMap from "../components/ParkingMap";
-import LocationService from "../services/locationService";
+import LocationService from "../services/LocationService";
 import { Search as SearchIcon, MapPin, Filter, Star } from "lucide-react";
 
 const SearchListingPage = () => {
@@ -289,166 +289,183 @@ const SearchListingPage = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-6 bg-white rounded shadow mt-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">🔍 Find Parking Spaces</h1>
-        <p className="text-gray-600">Discover available parking spaces near you in Zimbabwe</p>
-      </div>
-
-      {/* Location Status */}
-      {locationError && (
-        <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded mb-6">
-          <p className="font-semibold">📍 Location Access:</p>
-          <p>{locationError}</p>
-          <p className="text-sm mt-1">You can still search for parking, but location-based features will be limited.</p>
-        </div>
-      )}
-
-      {userLocation && (
-        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6">
-          <p className="font-semibold">📍 Your Location Detected</p>
-          <p className="text-sm">
-            Latitude: {userLocation.latitude.toFixed(4)}, Longitude: {userLocation.longitude.toFixed(4)}
-            {nearbySpaces.length > 0 && ` • Found ${nearbySpaces.length} nearby parking spaces`}
-          </p>
-        </div>
-      )}
-
-      {/* Search Form */}
-      <form onSubmit={handleSearch} className="mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-          <div className="relative">
-            <SearchIcon className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name..."
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-          
-          <div className="relative">
-            <MapPin className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Location (e.g., Mufakose)"
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
+    <div className="min-h-screen bg-gray-50">
+      <div className="container-responsive py-6 sm:py-8 lg:py-12">
+        <div className="card-responsive">
+          <div className="content-spacing">
+            <h1 className="text-responsive-lg font-bold mb-2 sm:mb-4">🔍 Find Parking Spaces</h1>
+            <p className="text-gray-600 text-sm sm:text-base">Discover available parking spaces near you in Zimbabwe</p>
           </div>
 
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          >
-            <option value="distance">Sort by Distance</option>
-            <option value="price">Sort by Price</option>
-            <option value="rating">Sort by Rating</option>
-            <option value="availability">Sort by Availability</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setShowFilters(!showFilters)}
-            className="flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            <Filter className="h-4 w-4" />
-            Filters
-          </button>
-        </div>
-
-        {/* Advanced Filters */}
-        {showFilters && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-gray-50 rounded-lg mb-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Min Price ($/hr)</label>
-              <input
-                type="number"
-                value={priceMin}
-                onChange={(e) => setPriceMin(e.target.value)}
-                placeholder="0"
-                min="0"
-                step="0.5"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
+          {/* Location Status */}
+          {locationError && (
+            <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-3 py-2 sm:px-4 sm:py-3 rounded mb-4 sm:mb-6">
+              <p className="font-semibold text-sm sm:text-base">📍 Location Access:</p>
+              <p className="text-sm sm:text-base">{locationError}</p>
+              <p className="text-xs sm:text-sm mt-1">You can still search for parking, but location-based features will be limited.</p>
             </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Max Price ($/hr)</label>
-              <input
-                type="number"
-                value={priceMax}
-                onChange={(e) => setPriceMax(e.target.value)}
-                placeholder="10"
-                min="0"
-                step="0.5"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
+          )}
 
-            {userLocation && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Search Radius: {searchRadius} km</label>
+          {userLocation && (
+            <div className="bg-green-100 border border-green-400 text-green-700 px-3 py-2 sm:px-4 sm:py-3 rounded mb-4 sm:mb-6">
+              <p className="font-semibold text-sm sm:text-base">📍 Your Location Detected</p>
+              <p className="text-xs sm:text-sm">
+                Latitude: {userLocation.latitude.toFixed(4)}, Longitude: {userLocation.longitude.toFixed(4)}
+                {nearbySpaces.length > 0 && ` • Found ${nearbySpaces.length} nearby parking spaces`}
+              </p>
+            </div>
+          )}
+
+          {/* Search Form */}
+          <form onSubmit={handleSearch} className="mb-4 sm:mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4">
+              <div className="relative">
+                <SearchIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <input
-                  type="range"
-                  min="1"
-                  max="50"
-                  value={searchRadius}
-                  onChange={(e) => setSearchRadius(parseInt(e.target.value))}
-                  className="w-full"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by name..."
+                  className="input-responsive pl-10"
                 />
-                <div className="flex justify-between text-xs text-gray-500 mt-1">
-                  <span>1 km</span>
-                  <span>50 km</span>
+              </div>
+              
+              <div className="relative">
+                <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="Location (e.g., Mufakose)"
+                  className="input-responsive pl-10"
+                />
+              </div>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="input-responsive"
+              >
+                <option value="distance">Sort by Distance</option>
+                <option value="price">Sort by Price</option>
+                <option value="rating">Sort by Rating</option>
+                <option value="availability">Sort by Availability</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setShowFilters(!showFilters)}
+                className="btn-responsive border border-gray-300 text-gray-700 hover:bg-gray-50 flex items-center justify-center gap-2"
+              >
+                <Filter className="h-4 w-4" />
+                <span className="hidden sm:inline">Filters</span>
+                <span className="sm:hidden">Filter</span>
+              </button>
+            </div>
+
+            {/* Advanced Filters */}
+            {showFilters && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 p-3 sm:p-4 bg-gray-50 rounded-lg mb-4">
+                <div>
+                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Min Price ($/hr)</label>
+                  <input
+                    type="number"
+                    value={priceMin}
+                    onChange={(e) => setPriceMin(e.target.value)}
+                    placeholder="0"
+                    min="0"
+                    step="0.5"
+                    className="input-responsive"
+                  />
                 </div>
+                
+                <div>
+                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Max Price ($/hr)</label>
+                  <input
+                    type="number"
+                    value={priceMax}
+                    onChange={(e) => setPriceMax(e.target.value)}
+                    placeholder="10"
+                    min="0"
+                    step="0.5"
+                    className="input-responsive"
+                  />
+                </div>
+
+                {userLocation && (
+                  <div className="sm:col-span-2 lg:col-span-1">
+                    <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
+                      Search Radius: {searchRadius} km
+                    </label>
+                    <input
+                      type="range"
+                      min="1"
+                      max="50"
+                      value={searchRadius}
+                      onChange={(e) => setSearchRadius(parseInt(e.target.value))}
+                      className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+                    />
+                    <div className="flex justify-between text-xs text-gray-500 mt-1">
+                      <span>1 km</span>
+                      <span>50 km</span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            disabled={loading}
-            className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-          >
-            {loading ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
-                Searching...
-              </>
-            ) : (
-              <>
-                <SearchIcon className="h-4 w-4" />
-                Search
-              </>
-            )}
-          </button>
-          
-          <button
-            type="button"
-            onClick={handleClearFilters}
-            className="bg-gray-500 text-white px-6 py-2 rounded-lg hover:bg-gray-600 transition-colors"
-          >
-            Clear All
-          </button>
-          
-          <button
-            type="button"
-            onClick={() => setViewMap(!viewMap)}
-            className={`px-6 py-2 rounded-lg transition-colors ${
-              viewMap 
-                ? 'bg-green-600 text-white hover:bg-green-700' 
-                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-            }`}
-          >
-            {viewMap ? '📋 List View' : '🗺️ Map View'}
-          </button>
-        </div>
-      </form>
+            <div className="flex flex-col sm:flex-row flex-wrap gap-2 sm:gap-3">
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-responsive bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 order-1"
+              >
+                {loading ? (
+                  <>
+                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+                    <span className="hidden sm:inline">Searching...</span>
+                    <span className="sm:hidden">...</span>
+                  </>
+                ) : (
+                  <>
+                    <SearchIcon className="h-4 w-4" />
+                    <span>Search</span>
+                  </>
+                )}
+              </button>
+              
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="btn-responsive bg-gray-500 text-white hover:bg-gray-600 order-3 sm:order-2"
+              >
+                <span className="hidden sm:inline">Clear All</span>
+                <span className="sm:hidden">Clear</span>
+              </button>
+              
+              <button
+                type="button"
+                onClick={() => setViewMap(!viewMap)}
+                className={`btn-responsive transition-colors order-2 sm:order-3 ${
+                  viewMap 
+                    ? 'bg-green-600 text-white hover:bg-green-700' 
+                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                }`}
+              >
+                {viewMap ? (
+                  <>
+                    <span className="hidden sm:inline">📋 List View</span>
+                    <span className="sm:hidden">📋 List</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="hidden sm:inline">🗺️ Map View</span>
+                    <span className="sm:hidden">🗺️ Map</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
 
       {/* Quick Location Buttons */}
       <div className="mb-6">
@@ -602,6 +619,8 @@ const SearchListingPage = () => {
           )}
         </>
       )}
+        </div>
+      </div>
     </div>
   );
 };

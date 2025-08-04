@@ -1,5 +1,4 @@
-﻿// Location Service for handling GPS, parking lot data, and location-based operations
-const API_BASE_URL = 'http://localhost:4000';
+import { supabase } from '../supabaseClient';
 
 class LocationService {
   // Get user's current location using browser geolocation API
@@ -19,13 +18,13 @@ class LocationService {
           });
         },
         (error) => {
-          let errorMessage = 'Unable to get location';
+          let errorMessage = 'Unable to get your location';
           switch (error.code) {
             case error.PERMISSION_DENIED:
               errorMessage = 'Location access denied by user';
               break;
             case error.POSITION_UNAVAILABLE:
-              errorMessage = 'Location information unavailable';
+              errorMessage = 'Location information is unavailable';
               break;
             case error.TIMEOUT:
               errorMessage = 'Location request timed out';
@@ -42,97 +41,115 @@ class LocationService {
     });
   }
 
-  // Get nearby parking lots based on coordinates
-  static async getNearbyParkingLots(latitude, longitude, radius = 5) {
-    try {
-      const response = await fetch(
-        ${API_BASE_URL}/map/nearby?latitude=&longitude=&radius=
-      );
-      
-      if (!response.ok) {
-        throw new Error(HTTP error! status: );
-      }
-      
-      const data = await response.json();
-      
-      // Transform the response to match expected format
-      return data.parking_lots?.map(lot => ({
-        id: lot.id,
-        name: lot.parking_lot_name || lot.name,
-        location: lot.location,
-        latitude: lot.latitude,
-        longitude: lot.longitude,
-        total_spaces: lot.total_spaces,
-        available_spaces: lot.available_spaces,
-        price_per_hour: lot.price_per_hour,
-        distance_km: lot.distance_km,
-        occupancy_percentage: lot.occupancy_percentage,
-        owner_name: lot.owner_name,
-        company_name: lot.company_name
-      })) || [];
-    } catch (error) {
-      console.error('Error fetching nearby parking lots:', error);
-      // Return mock data as fallback
-      return this.getMockParkingLots().filter(lot => {
-        const distance = this.calculateDistance(latitude, longitude, lot.latitude, lot.longitude);
-        return distance <= radius;
-      }).map(lot => ({
-        ...lot,
-        distance_km: this.calculateDistance(latitude, longitude, lot.latitude, lot.longitude)
-      }));
-    }
+  // Calculate distance between two points using Haversine formula
+  static calculateDistance(lat1, lon1, lat2, lon2) {
+    const R = 6371; // Radius of the Earth in kilometers
+    const dLat = this.deg2rad(lat2 - lat1);
+    const dLon = this.deg2rad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(this.deg2rad(lat1)) * Math.cos(this.deg2rad(lat2)) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const distance = R * c; // Distance in kilometers
+    return distance;
   }
 
-  // Get all parking lots for map display
+  static deg2rad(deg) {
+    return deg * (Math.PI / 180);
+  }
+
+  // Format distance for display
+  static formatDistance(distance) {
+    if (distance < 1) {
+      return `${Math.round(distance * 1000)}m`;
+    }
+    return `${distance.toFixed(1)}km`;
+  }
+
+  // Get all parking lots from database
   static async getAllParkingLots() {
     try {
-      const response = await fetch(${API_BASE_URL}/map/parking-lots);
-      
-      if (!response.ok) {
-        throw new Error(HTTP error! status: );
+      const { data, error } = await supabase
+        .from('parking_lots')
+        .select(`
+          id,
+          name,
+          location,
+          latitude,
+          longitude,
+          price_per_hour,
+          total_spaces,
+          available_spaces,
+          is_active,
+          created_at
+        `)
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('Error fetching parking lots:', error);
+        // Return mock data if database fails
+        return this.getMockParkingLots();
       }
-      
-      const data = await response.json();
-      
-      // Transform the response to match expected format
-      return data.map_markers?.map(marker => ({
-        id: marker.id,
-        name: marker.name,
-        location: marker.location,
-        latitude: marker.coordinates.latitude,
-        longitude: marker.coordinates.longitude,
-        total_spaces: marker.availability.total_spaces,
-        available_spaces: marker.availability.available_spaces,
-        price_per_hour: marker.pricing.price_per_hour,
-        occupancy_percentage: marker.availability.occupancy_percentage,
-        owner_name: marker.owner.name,
-        company_name: marker.owner.company,
-        status: marker.status
-      })) || [];
+
+      return data || [];
     } catch (error) {
-      console.error('Error fetching all parking lots:', error);
-      // Return mock data as fallback
+      console.error('Database connection error:', error);
+      // Return mock data if database fails
       return this.getMockParkingLots();
     }
   }
 
+  // Get nearby parking lots within specified radius
+  static async getNearbyParkingLots(userLat, userLng, radiusKm = 10) {
+    try {
+      const allLots = await this.getAllParkingLots();
+      
+      const nearbyLots = allLots
+        .map(lot => {
+          if (lot.latitude && lot.longitude) {
+            const distance = this.calculateDistance(
+              userLat, 
+              userLng, 
+              lot.latitude, 
+              lot.longitude
+            );
+            return {
+              ...lot,
+              distance_km: distance
+            };
+          }
+          return null;
+        })
+        .filter(lot => lot && lot.distance_km <= radiusKm)
+        .sort((a, b) => a.distance_km - b.distance_km);
+
+      return nearbyLots;
+    } catch (error) {
+      console.error('Error getting nearby parking lots:', error);
+      return [];
+    }
+  }
+
   // Search parking lots by query and location
-  static searchParkingLots(query, userLocation = null) {
-    const allLots = this.getMockParkingLots();
+  static searchParkingLots(query = '', userLocation = null) {
+    const mockData = this.getMockParkingLots();
     
-    if (!query) {
-      return allLots;
+    let filteredData = mockData;
+
+    // Filter by search query
+    if (query.trim()) {
+      const searchTerm = query.toLowerCase();
+      filteredData = filteredData.filter(lot =>
+        lot.name.toLowerCase().includes(searchTerm) ||
+        lot.location.toLowerCase().includes(searchTerm)
+      );
     }
 
-    const searchTerm = query.toLowerCase();
-    let filteredLots = allLots.filter(lot => 
-      lot.name.toLowerCase().includes(searchTerm) ||
-      lot.location.toLowerCase().includes(searchTerm)
-    );
-
-    // Add distance if user location is provided
-    if (userLocation) {
-      filteredLots = filteredLots.map(lot => ({
+    // Add distance if user location is available
+    if (userLocation && userLocation.latitude && userLocation.longitude) {
+      filteredData = filteredData.map(lot => ({
         ...lot,
         distance_km: this.calculateDistance(
           userLocation.latitude,
@@ -143,99 +160,149 @@ class LocationService {
       })).sort((a, b) => a.distance_km - b.distance_km);
     }
 
-    return filteredLots;
+    return filteredData;
   }
 
-  // Calculate distance between two coordinates using Haversine formula
-  static calculateDistance(lat1, lng1, lat2, lng2) {
-    const R = 6371; // Earth's radius in kilometers
-    const dLat = this.toRadians(lat2 - lat1);
-    const dLng = this.toRadians(lng2 - lng1);
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(this.toRadians(lat1)) * Math.cos(this.toRadians(lat2)) *
-      Math.sin(dLng / 2) * Math.sin(dLng / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  }
-
-  // Convert degrees to radians
-  static toRadians(degrees) {
-    return degrees * (Math.PI / 180);
-  }
-
-  // Get Zimbabwe location suggestions for search
+  // Get Zimbabwe location suggestions
   static getZimbabweLocationSuggestions() {
     return [
-      { name: 'Harare CBD', coordinates: { latitude: -17.8216, longitude: 31.0492 } },
-      { name: 'Mufakose', coordinates: { latitude: -17.8667, longitude: 30.9833 } },
-      { name: 'Avondale', coordinates: { latitude: -17.8047, longitude: 31.0669 } },
-      { name: 'Borrowdale', coordinates: { latitude: -17.7833, longitude: 31.0833 } },
-      { name: 'Eastlea', coordinates: { latitude: -17.8167, longitude: 31.0833 } },
-      { name: 'Highlands', coordinates: { latitude: -17.7833, longitude: 31.0500 } },
-      { name: 'Newlands', coordinates: { latitude: -17.7833, longitude: 31.1000 } },
-      { name: 'Belvedere', coordinates: { latitude: -17.8333, longitude: 31.0667 } },
-      { name: 'Mount Pleasant', coordinates: { latitude: -17.7833, longitude: 31.0667 } },
-      { name: 'Waterfalls', coordinates: { latitude: -17.8833, longitude: 31.0167 } }
+      { name: 'Harare CBD', latitude: -17.8216, longitude: 31.0492 },
+      { name: 'Mufakose', latitude: -17.8667, longitude: 30.9833 },
+      { name: 'Avondale', latitude: -17.8047, longitude: 31.0669 },
+      { name: 'Borrowdale', latitude: -17.7833, longitude: 31.0833 },
+      { name: 'Eastlea', latitude: -17.8333, longitude: 31.0833 },
+      { name: 'Highlands', latitude: -17.7833, longitude: 31.0500 },
+      { name: 'Mount Pleasant', latitude: -17.7833, longitude: 31.0667 },
+      { name: 'Newlands', latitude: -17.8000, longitude: 31.0833 },
+      { name: 'Waterfalls', latitude: -17.9000, longitude: 31.0167 },
+      { name: 'Chitungwiza', latitude: -18.0167, longitude: 31.0833 },
+      { name: 'Epworth', latitude: -17.8833, longitude: 31.1500 },
+      { name: 'Glen View', latitude: -17.8833, longitude: 30.9500 }
     ];
   }
 
-  // Mock parking lots data for fallback
+  // Mock parking lots data for development/fallback
   static getMockParkingLots() {
     return [
       {
         id: 1,
-        name: "Harare CBD Central Parking",
-        location: "Corner First Street & Nelson Mandela Avenue, Harare",
+        name: 'Harare CBD Central Parking',
+        location: 'Corner First Street & Nelson Mandela Avenue, Harare',
         latitude: -17.8216,
         longitude: 31.0492,
+        price_per_hour: 2.50,
         total_spaces: 150,
         available_spaces: 45,
-        price_per_hour: 2.50,
-        occupancy_percentage: 70
+        is_active: true,
+        created_at: new Date().toISOString()
       },
       {
         id: 2,
-        name: "Eastgate Mall Parking",
-        location: "Eastgate Shopping Centre, Harare",
-        latitude: -17.8167,
-        longitude: 31.0833,
-        total_spaces: 300,
-        available_spaces: 120,
+        name: 'Mufakose Shopping Center',
+        location: 'Mufakose Shopping Center, Harare',
+        latitude: -17.8667,
+        longitude: 30.9833,
         price_per_hour: 1.50,
-        occupancy_percentage: 60
+        total_spaces: 80,
+        available_spaces: 22,
+        is_active: true,
+        created_at: new Date().toISOString()
       },
       {
         id: 3,
-        name: "Avondale Shopping Center",
-        location: "Avondale Shopping Centre, Harare",
+        name: 'Avondale Shopping Centre',
+        location: 'Avondale Shopping Centre, Harare',
         latitude: -17.8047,
         longitude: 31.0669,
-        total_spaces: 200,
-        available_spaces: 80,
         price_per_hour: 2.00,
-        occupancy_percentage: 60
+        total_spaces: 120,
+        available_spaces: 67,
+        is_active: true,
+        created_at: new Date().toISOString()
       },
       {
         id: 4,
-        name: "Borrowdale Village Mall",
-        location: "Borrowdale Village, Harare",
+        name: 'Borrowdale Village Mall',
+        location: 'Borrowdale Village Mall, Harare',
         latitude: -17.7833,
         longitude: 31.0833,
-        total_spaces: 400,
-        available_spaces: 200,
-        price_per_hour: 1.75,
-        occupancy_percentage: 50
+        price_per_hour: 3.00,
+        total_spaces: 200,
+        available_spaces: 89,
+        is_active: true,
+        created_at: new Date().toISOString()
       },
       {
         id: 5,
-        name: "Mufakose Shopping Centre",
-        location: "Mufakose, Harare",
-        latitude: -17.8667,
-        longitude: 30.9833,
-        total_spaces: 100,
-        available_spaces: 60,
+        name: 'Eastgate Mall Parking',
+        location: 'Eastgate Mall, Harare',
+        latitude: -17.8333,
+        longitude: 31.0833,
+        price_per_hour: 2.75,
+        total_spaces: 180,
+        available_spaces: 34,
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: 6,
+        name: 'Highlands Sports Club',
+        location: 'Highlands Sports Club, Harare',
+        latitude: -17.7833,
+        longitude: 31.0500,
+        price_per_hour: 1.75,
+        total_spaces: 60,
+        available_spaces: 18,
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: 7,
+        name: 'Mount Pleasant Shopping Center',
+        location: 'Mount Pleasant Shopping Center, Harare',
+        latitude: -17.7833,
+        longitude: 31.0667,
+        price_per_hour: 2.25,
+        total_spaces: 90,
+        available_spaces: 41,
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: 8,
+        name: 'Newlands Shopping Centre',
+        location: 'Newlands Shopping Centre, Harare',
+        latitude: -17.8000,
+        longitude: 31.0833,
+        price_per_hour: 2.50,
+        total_spaces: 110,
+        available_spaces: 56,
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: 9,
+        name: 'Waterfalls Market Parking',
+        location: 'Waterfalls Market, Harare',
+        latitude: -17.9000,
+        longitude: 31.0167,
+        price_per_hour: 1.25,
+        total_spaces: 70,
+        available_spaces: 28,
+        is_active: true,
+        created_at: new Date().toISOString()
+      },
+      {
+        id: 10,
+        name: 'Chitungwiza Town Centre',
+        location: 'Chitungwiza Town Centre',
+        latitude: -18.0167,
+        longitude: 31.0833,
         price_per_hour: 1.00,
-        occupancy_percentage: 40
+        total_spaces: 100,
+        available_spaces: 73,
+        is_active: true,
+        created_at: new Date().toISOString()
       }
     ];
   }
