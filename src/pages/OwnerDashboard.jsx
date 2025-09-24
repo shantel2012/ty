@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../contexts/SimpleAuthContext';
+import api from '../services/api';
+import BackendStatus from '../components/BackendStatus';
 
 export default function OwnerDashboard() {
   const [activeTab, setActiveTab] = useState("overview");
@@ -31,35 +33,62 @@ export default function OwnerDashboard() {
   const fetchOwnerData = async () => {
     setLoading(true);
     try {
-      // For now, fetch all parking lots (in a real app, you'd filter by owner)
-      const { data: lotsData, error: lotsError } = await supabase
-        .from('parking_lots')
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
+      let lotsData = [];
+      let bookingsData = [];
 
-      if (lotsError) throw lotsError;
+      // Try backend first for owner-specific parking lots
+      try {
+        lotsData = await api.getOwnerParkingLots();
+        console.log('Owner: Parking lots fetched from backend');
+      } catch (apiError) {
+        console.log('Backend not available for owner parking lots, trying general endpoint...');
+        try {
+          lotsData = await api.getParkingLots();
+          console.log('Owner: General parking lots fetched from backend');
+        } catch (generalApiError) {
+          console.log('Backend not available for parking lots, falling back to Supabase...');
+          const { data, error } = await supabase
+            .from('parking_lots')
+            .select('*')
+            .eq('is_active', true)
+            .order('created_at', { ascending: false });
+          
+          if (!error) lotsData = data || [];
+        }
+      }
 
-      // Fetch bookings for these parking lots
-      const { data: bookingsData, error: bookingsError } = await supabase
-        .from('bookings')
-        .select(`
-          *,
-          users(name, email),
-          parking_lots(name, location)
-        `)
-        .order('created_at', { ascending: false });
+      // Try backend for owner-specific bookings
+      try {
+        bookingsData = await api.getOwnerBookings();
+        console.log('Owner: Owner bookings fetched from backend');
+      } catch (apiError) {
+        console.log('Backend not available for owner bookings, trying user bookings...');
+        try {
+          bookingsData = await api.getUserBookings();
+          console.log('Owner: User bookings fetched from backend');
+        } catch (userApiError) {
+          console.log('Backend not available for bookings, falling back to Supabase...');
+          const { data, error } = await supabase
+            .from('bookings')
+            .select(`
+              *,
+              users(name, email),
+              parking_lots(name, location)
+            `)
+            .order('created_at', { ascending: false });
+          
+          if (!error) bookingsData = data || [];
+        }
+      }
 
-      if (bookingsError) console.error('Error fetching bookings:', bookingsError);
-
-      setParkingLots(lotsData || []);
-      setBookings(bookingsData || []);
+      setParkingLots(lotsData);
+      setBookings(bookingsData);
 
       // Calculate stats
-      const totalSpaces = (lotsData || []).reduce((sum, lot) => sum + lot.total_spaces, 0);
-      const activeBookings = (bookingsData || []).filter(b => b.status === 'active').length;
-      const totalRevenue = (bookingsData || []).reduce((sum, booking) => sum + (booking.total_cost || 0), 0);
-      const totalOccupied = (lotsData || []).reduce((sum, lot) => sum + (lot.total_spaces - lot.available_spaces), 0);
+      const totalSpaces = lotsData.reduce((sum, lot) => sum + (lot.total_spaces || 0), 0);
+      const activeBookings = bookingsData.filter(b => b.status === 'active' || b.status === 'confirmed').length;
+      const totalRevenue = bookingsData.reduce((sum, booking) => sum + (booking.total_cost || 0), 0);
+      const totalOccupied = lotsData.reduce((sum, lot) => sum + ((lot.total_spaces || 0) - (lot.available_spaces || 0)), 0);
       const occupancyRate = totalSpaces > 0 ? (totalOccupied / totalSpaces) * 100 : 0;
 
       setStats({
@@ -84,16 +113,29 @@ export default function OwnerDashboard() {
   // Add new parking lot
   const addParkingLot = async (newLot) => {
     try {
-      const { data, error } = await supabase
-        .from('parking_lots')
-        .insert([{
+      // Try backend first
+      try {
+        await api.createParkingLot({
           ...newLot,
+          total_spaces: newLot.total_spaces,
           available_spaces: newLot.total_spaces, // Initially all spaces are available
-          is_active: true
-        }])
-        .select();
+        });
+        console.log('Parking lot created via backend');
+      } catch (apiError) {
+        console.log('Backend not available, falling back to Supabase...');
+        
+        // Fallback to Supabase
+        const { data, error } = await supabase
+          .from('parking_lots')
+          .insert([{
+            ...newLot,
+            available_spaces: newLot.total_spaces, // Initially all spaces are available
+            is_active: true
+          }])
+          .select();
 
-      if (error) throw error;
+        if (error) throw error;
+      }
 
       await fetchOwnerData();
       setShowAddModal(false);
@@ -147,6 +189,11 @@ export default function OwnerDashboard() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Backend Status */}
+        <div className="mb-6">
+          <BackendStatus />
+        </div>
+
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8">
           <div>
@@ -300,6 +347,7 @@ function ParkingLotsTab({ parkingLots, deleteParkingLot, toggleStatus }) {
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Photo</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Location</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Spaces</th>
@@ -311,6 +359,34 @@ function ParkingLotsTab({ parkingLots, deleteParkingLot, toggleStatus }) {
           <tbody className="bg-white divide-y divide-gray-200">
             {parkingLots.map((lot) => (
               <tr key={lot.id}>
+                <td className="px-6 py-4 whitespace-nowrap">
+                  <div className="w-16 h-12">
+                    {(lot.photos && lot.photos.length > 0) ? (
+                      <img
+                        src={lot.photos[0]}
+                        alt={lot.name}
+                        className="w-full h-full object-cover rounded"
+                        onError={(e) => {
+                          e.target.style.display = 'none';
+                          e.target.nextSibling.style.display = 'flex';
+                        }}
+                      />
+                    ) : lot.image ? (
+                      <img
+                        src={lot.image}
+                        alt={lot.name}
+                        className="w-full h-full object-cover rounded"
+                        onError={(e) => {
+                          e.target.style.display = 'none';
+                          e.target.nextSibling.style.display = 'flex';
+                        }}
+                      />
+                    ) : null}
+                    <div className="hidden w-full h-full bg-gray-200 rounded flex items-center justify-center">
+                      <Car className="h-6 w-6 text-gray-400" />
+                    </div>
+                  </div>
+                </td>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="text-sm font-medium text-gray-900">{lot.name}</div>
                 </td>

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { supabase } from "../supabaseClient";
 import ParkingMap from "../components/ParkingMap";
 import LocationService from "../services/LocationService";
+import api from "../services/api";
 import { Search as SearchIcon, MapPin, Filter, Star } from "lucide-react";
 
 const SearchListingPage = () => {
@@ -13,6 +14,51 @@ const SearchListingPage = () => {
   const [viewMap, setViewMap] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  // Real parking lot images from Unsplash
+  const parkingLotImages = {
+    // Shopping mall/covered parking
+    covered: "https://images.unsplash.com/photo-1590674899484-d5640e854abe?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Multi-level parking garage
+    garage: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Underground parking
+    underground: "https://images.unsplash.com/photo-1525107239900-3d0f4ca2d0c1?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Outdoor/open parking
+    outdoor: "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Premium/luxury parking
+    luxury: "https://images.unsplash.com/photo-1558618047-3c8c76ca7d13?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Street level parking
+    street: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Default fallback
+    default: "https://images.unsplash.com/photo-1590674899484-d5640e854abe?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80"
+  };
+
+  // Function to get appropriate image based on parking lot features
+  const getParkingLotImage = (parkingLot) => {
+    if (parkingLot.image) return parkingLot.image;
+    if (parkingLot.photos && parkingLot.photos.length > 0) return parkingLot.photos[0];
+    
+    const features = parkingLot.features || [];
+    const name = parkingLot.name?.toLowerCase() || '';
+    const location = parkingLot.location?.toLowerCase() || '';
+    
+    // Determine image based on features and context
+    if (features.includes('valet_parking') || features.includes('luxury_shopping') || name.includes('borrowdale')) {
+      return parkingLotImages.luxury;
+    } else if (features.includes('covered') || features.includes('shopping_mall_access')) {
+      return parkingLotImages.covered;
+    } else if (features.includes('underground') || name.includes('underground')) {
+      return parkingLotImages.underground;
+    } else if (features.includes('outdoor') || features.includes('event_parking')) {
+      return parkingLotImages.outdoor;
+    } else if (name.includes('garage') || location.includes('garage')) {
+      return parkingLotImages.garage;
+    } else if (location.includes('street') || features.includes('street_parking')) {
+      return parkingLotImages.street;
+    } else {
+      return parkingLotImages.default;
+    }
+  };
   
   // New state for enhanced functionality
   const [userLocation, setUserLocation] = useState(null);
@@ -34,39 +80,74 @@ const SearchListingPage = () => {
     setError(null);
     
     try {
-      // First try to get from database
-      let supabaseQuery = supabase.from("parking_lots").select(`
-        id,
-        name,
-        location,
-        latitude,
-        longitude,
-        price_per_hour,
-        total_spaces,
-        available_spaces,
-        is_active,
-        created_at,
-        image
-      `).eq('is_active', true);
+      // First try to get from backend API
+      let dbData = null;
+      let error = null;
 
-      if (query.trim() !== "") {
-        supabaseQuery = supabaseQuery.ilike("name", `%${query}%`);
+      try {
+        console.log("Trying backend API...");
+        dbData = await api.getParkingLots();
+        
+        // Apply client-side filtering since backend doesn't support search params yet
+        if (dbData && Array.isArray(dbData)) {
+          if (query.trim()) {
+            dbData = dbData.filter(lot => 
+              lot.name?.toLowerCase().includes(query.toLowerCase())
+            );
+          }
+          if (locationQuery.trim()) {
+            dbData = dbData.filter(lot => 
+              lot.location?.toLowerCase().includes(locationQuery.toLowerCase())
+            );
+          }
+          if (priceMin) {
+            dbData = dbData.filter(lot => lot.price_per_hour >= Number(priceMin));
+          }
+          if (priceMax) {
+            dbData = dbData.filter(lot => lot.price_per_hour <= Number(priceMax));
+          }
+        }
+        
+        console.log("Backend API successful, filtered data:", dbData);
+      } catch (apiError) {
+        console.log("Backend API failed, trying Supabase...");
+        
+        // Fallback to Supabase
+        let supabaseQuery = supabase.from("parking_lots").select(`
+          id,
+          name,
+          location,
+          latitude,
+          longitude,
+          price_per_hour,
+          total_spaces,
+          available_spaces,
+          is_active,
+          created_at,
+          image
+        `).eq('is_active', true);
+
+        if (query.trim() !== "") {
+          supabaseQuery = supabaseQuery.ilike("name", `%${query}%`);
+        }
+
+        if (locationQuery.trim() !== "") {
+          supabaseQuery = supabaseQuery.ilike("location", `%${locationQuery}%`);
+        }
+
+        if (priceMin) {
+          supabaseQuery = supabaseQuery.gte("price_per_hour", Number(priceMin));
+        }
+
+        if (priceMax) {
+          supabaseQuery = supabaseQuery.lte("price_per_hour", Number(priceMax));
+        }
+
+        console.log("Executing Supabase query...");
+        const supabaseResult = await supabaseQuery;
+        dbData = supabaseResult.data;
+        error = supabaseResult.error;
       }
-
-      if (locationQuery.trim() !== "") {
-        supabaseQuery = supabaseQuery.ilike("location", `%${locationQuery}%`);
-      }
-
-      if (priceMin) {
-        supabaseQuery = supabaseQuery.gte("price_per_hour", Number(priceMin));
-      }
-
-      if (priceMax) {
-        supabaseQuery = supabaseQuery.lte("price_per_hour", Number(priceMax));
-      }
-
-      console.log("Executing Supabase query...");
-      const { data: dbData, error } = await supabaseQuery;
       
       if (error) {
         console.error("Supabase error:", error);
@@ -539,13 +620,26 @@ const SearchListingPage = () => {
                       className="border border-gray-200 rounded-lg shadow-sm hover:shadow-md transition-shadow cursor-pointer overflow-hidden"
                       onClick={() => handleParkingSpaceClick(lot)}
                     >
-                      {lot.image && (
+                      <div className="relative">
                         <img
-                          src={lot.image}
+                          src={getParkingLotImage(lot)}
                           alt={lot.name}
                           className="w-full h-48 object-cover"
+                          onError={(e) => {
+                            e.target.src = parkingLotImages.default;
+                          }}
                         />
-                      )}
+                        {lot.photos && lot.photos.length > 1 && (
+                          <div className="absolute bottom-2 right-2 bg-black bg-opacity-60 text-white text-xs px-2 py-1 rounded">
+                            +{lot.photos.length - 1} more
+                          </div>
+                        )}
+                        {lot.features && lot.features.includes('valet_parking') && (
+                          <div className="absolute top-2 left-2 bg-yellow-500 text-white text-xs px-2 py-1 rounded">
+                            Premium
+                          </div>
+                        )}
+                      </div>
                       
                       <div className="p-4">
                         <div className="flex justify-between items-start mb-2">

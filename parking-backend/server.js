@@ -15,10 +15,24 @@ const userProfileRoutes = require('./routes/userProfileRoutes');
 const parkingOwnerRoutes = require('./routes/parkingOwnerRoutes');
 const mapRoutes = require('./routes/mapRoutes');
 const { addUserRole, requireAdmin } = require('./middleware/roleMiddleware');
+const { errorHandler, handleUnhandledRejection, handleUncaughtException } = require('./middleware/errorMiddleware');
+const { generalRateLimit, authRateLimit } = require('./middleware/rateLimitMiddleware');
 const websocketService = require('./services/websocketService');
 
+// Handle uncaught exceptions and unhandled rejections
+handleUncaughtException();
+handleUnhandledRejection();
+
 const app = express();
-app.use(cors());
+
+// Security and CORS
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  credentials: true
+}));
+
+// Rate limiting
+app.use(generalRateLimit);
 
 // Webhook routes need to be before bodyParser.json() to get raw body
 app.use('/webhooks', webhookRoutes);
@@ -33,8 +47,38 @@ app.get("/", (req, res) => {
   res.send("Backend API is running");
 });
 
+// EMAIL CONFIRMATION (public)
+app.post("/confirm-email", async (req, res) => {
+  try {
+    const { token } = req.body;
+    
+    if (!token) {
+      return res.status(400).json({ error: "Confirmation token is required" });
+    }
+
+    // Verify the token with Supabase
+    const { data, error } = await supabase.auth.verifyOtp({
+      token_hash: token,
+      type: 'signup'
+    });
+
+    if (error) {
+      return res.status(400).json({ error: error.message });
+    }
+
+    res.json({ 
+      success: true, 
+      message: "Email confirmed successfully",
+      user: data.user 
+    });
+  } catch (error) {
+    console.error("Email confirmation error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // SIGNUP
-app.post("/signup", async (req, res) => {
+app.post("/signup", authRateLimit, async (req, res) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
@@ -85,7 +129,7 @@ app.post("/signup", async (req, res) => {
 });
 
 // LOGIN
-app.post("/login", async (req, res) => {
+app.post("/login", authRateLimit, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -117,6 +161,60 @@ app.post("/login", async (req, res) => {
     });
   } catch (err) {
     console.error("Login error:", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// REFRESH TOKEN
+app.post("/refresh-token", async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+    
+    if (!refreshToken) {
+      return res.status(401).json({ error: "Refresh token is required" });
+    }
+
+    jwt.verify(refreshToken, JWT_SECRET, async (err, user) => {
+      if (err) {
+        return res.status(403).json({ error: "Invalid refresh token" });
+      }
+
+      // Get updated user data from database
+      const { data: currentUser, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+
+      if (error || !currentUser) {
+        return res.status(403).json({ error: "User not found" });
+      }
+
+      // Generate new tokens
+      const newAccessToken = jwt.sign(
+        { email: currentUser.email, id: currentUser.id, role: currentUser.role }, 
+        JWT_SECRET, 
+        { expiresIn: "15m" }
+      );
+      const newRefreshToken = jwt.sign(
+        { email: currentUser.email, id: currentUser.id, role: currentUser.role }, 
+        JWT_SECRET, 
+        { expiresIn: "7d" }
+      );
+
+      res.json({
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+        user: { 
+          id: currentUser.id, 
+          name: currentUser.name, 
+          email: currentUser.email, 
+          role: currentUser.role 
+        }
+      });
+    });
+  } catch (err) {
+    console.error("Refresh token error:", err);
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -180,13 +278,13 @@ app.get("/parking-lots/:id", authenticateToken, addUserRole, async (req, res) =>
   }
 });
 
-// CREATE PARKING LOT (protected) - admin only
-app.post("/parking-lots", authenticateToken, requireAdmin, async (req, res) => {
+// CREATE PARKING LOT (protected) - accessible to all authenticated users
+app.post("/parking-lots", authenticateToken, addUserRole, async (req, res) => {
   try {
-    const { name, location, total_spaces, price_per_hour } = req.body;
+    const { name, location, total_spaces, price_per_hour, image, photos } = req.body;
     
-    if (!name || !location || !total_spaces || !price_per_hour) {
-      return res.status(400).json({ error: "All fields are required" });
+    if (!name || !location || !price_per_hour) {
+      return res.status(400).json({ error: "Name, location, and price per hour are required" });
     }
 
     const { data, error } = await supabase
@@ -194,9 +292,12 @@ app.post("/parking-lots", authenticateToken, requireAdmin, async (req, res) => {
       .insert([{ 
         name, 
         location, 
-        total_spaces, 
-        available_spaces: total_spaces, 
-        price_per_hour 
+        total_spaces: total_spaces || 10, // Default to 10 if not provided
+        available_spaces: total_spaces || 10, 
+        price_per_hour,
+        image: image || null,
+        photos: photos || [],
+        is_active: true
       }])
       .select()
       .single();
@@ -242,6 +343,38 @@ app.patch("/parking-lots/:id/spaces", authenticateToken, requireAdmin, async (re
   }
 });
 
+// UPDATE USER ROLE (protected)
+app.put("/update-role", authenticateToken, async (req, res) => {
+  try {
+    const { role } = req.body;
+    const userId = req.user.id;
+
+    if (!role || !['user', 'owner', 'admin'].includes(role)) {
+      return res.status(400).json({ error: "Invalid role" });
+    }
+
+    const { data, error } = await supabase
+      .from('users')
+      .update({ role })
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+
+    res.json({ 
+      success: true, 
+      user: data,
+      message: "Role updated successfully" 
+    });
+  } catch (error) {
+    console.error("Update role error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // Booking routes (protected)
 app.use('/bookings', authenticateToken, addUserRole, bookingRoutes);
 
@@ -271,7 +404,11 @@ app.use('/map/directions', authenticateToken, addUserRole, mapRoutes);
 const server = http.createServer(app);
 websocketService.initializeWebSocket(server);
 
+// Error handling middleware (must be last)
+app.use(errorHandler);
+
 server.listen(PORT, () => {
   console.log(`Backend running on http://localhost:${PORT}`);
   console.log(`WebSocket server initialized for real-time updates`);
+  console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
 });

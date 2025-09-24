@@ -1,6 +1,32 @@
 const { supabase } = require('../supabase');
 
-// CREATE - Add new parking lot (Owner/Admin only)
+/**
+ * @namespace ParkingLotController
+ * @description Handles all parking lot related operations
+ */
+
+
+/**
+ * @memberof ParkingLotController
+ * @description Creates a new parking lot
+ * @route POST /api/parking-lots
+ * @access Private (Owner/Admin)
+ * @param {Object} req - Express request object
+ * @param {Object} req.body - Parking lot data
+ * @param {string} req.body.name - Name of the parking lot
+ * @param {string} req.body.location - Physical address
+ * @param {string} [req.body.description] - Description of the parking lot
+ * @param {number} req.body.total_spaces - Total number of parking spaces
+ * @param {number} req.body.price_per_hour - Price per hour in local currency
+ * @param {number} [req.body.latitude] - Latitude coordinate
+ * @param {number} [req.body.longitude] - Longitude coordinate
+ * @param {string[]} [req.body.features] - Array of features (e.g., ["covered", "security"])
+ * @param {boolean} [req.body.is_24_hours=false] - Whether parking is available 24/7
+ * @param {string} [req.body.opening_time] - Opening time (HH:MM:SS)
+ * @param {string} [req.body.closing_time] - Closing time (HH:MM:SS)
+ * @param {Object} res - Express response object
+ * @returns {Object} Created parking lot data
+ */
 exports.createParkingLot = async (req, res) => {
   try {
     const {
@@ -70,7 +96,23 @@ exports.createParkingLot = async (req, res) => {
   }
 };
 
-// READ - Get all parking lots (with filters)
+/**
+ * @memberof ParkingLotController
+ * @description Retrieves a list of parking lots with optional filters
+ * @route GET /api/parking-lots
+ * @access Public
+ * @param {Object} req - Express request object
+ * @param {Object} req.query - Query parameters
+ * @param {string} [req.query.location] - Filter by location (searches name and address)
+ * @param {number} [req.query.min_price] - Minimum price per hour
+ * @param {number} [req.query.max_price] - Maximum price per hour
+ * @param {string} [req.query.features] - Comma-separated list of features to filter by
+ * @param {string} [req.query.available_only=true] - Only show lots with available spaces
+ * @param {number} [req.query.limit=50] - Number of results per page
+ * @param {number} [req.query.offset=0] - Pagination offset
+ * @param {Object} res - Express response object
+ * @returns {Object} Paginated list of parking lots
+ */
 exports.getAllParkingLots = async (req, res) => {
   try {
     const { 
@@ -135,7 +177,16 @@ exports.getAllParkingLots = async (req, res) => {
   }
 };
 
-// READ - Get single parking lot by ID
+/**
+ * @memberof ParkingLotController
+ * @description Retrieves a single parking lot by ID
+ * @route GET /api/parking-lots/:id
+ * @access Public
+ * @param {Object} req - Express request object
+ * @param {string} req.params.id - Parking lot ID
+ * @param {Object} res - Express response object
+ * @returns {Object} Parking lot details including owner information
+ */
 exports.getParkingLotById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -166,7 +217,16 @@ exports.getParkingLotById = async (req, res) => {
   }
 };
 
-// READ - Get parking lots owned by current user
+/**
+ * @memberof ParkingLotController
+ * @description Retrieves all parking lots owned by the current user
+ * @route GET /api/parking-lots/my-lots
+ * @access Private (Owner)
+ * @param {Object} req - Express request object
+ * @param {string} req.user.id - Authenticated user's ID
+ * @param {Object} res - Express response object
+ * @returns {Object[]} List of parking lots owned by the user
+ */
 exports.getMyParkingLots = async (req, res) => {
   try {
     const owner_id = req.user.id;
@@ -190,7 +250,29 @@ exports.getMyParkingLots = async (req, res) => {
   }
 };
 
-// UPDATE - Update parking lot (Owner only)
+/**
+ * @memberof ParkingLotController
+ * @description Updates an existing parking lot
+ * @route PUT /api/parking-lots/:id
+ * @access Private (Owner/Admin)
+ * @param {Object} req - Express request object
+ * @param {string} req.params.id - Parking lot ID
+ * @param {Object} req.body - Updated parking lot data
+ * @param {string} [req.body.name] - Updated name
+ * @param {string} [req.body.location] - Updated location
+ * @param {string} [req.body.description] - Updated description
+ * @param {number} [req.body.total_spaces] - Updated total spaces
+ * @param {number} [req.body.price_per_hour] - Updated price per hour
+ * @param {number} [req.body.latitude] - Updated latitude
+ * @param {number} [req.body.longitude] - Updated longitude
+ * @param {string[]} [req.body.features] - Updated features array
+ * @param {boolean} [req.body.is_24_hours] - Updated 24/7 status
+ * @param {string} [req.body.opening_time] - Updated opening time
+ * @param {string} [req.body.closing_time] - Updated closing time
+ * @param {boolean} [req.body.is_active] - Updated active status
+ * @param {Object} res - Express response object
+ * @returns {Object} Updated parking lot data
+ */
 exports.updateParkingLot = async (req, res) => {
   try {
     const { id } = req.params;
@@ -287,7 +369,18 @@ exports.updateParkingLot = async (req, res) => {
   }
 };
 
-// DELETE - Delete/Deactivate parking lot (Owner/Admin only)
+/**
+ * @memberof ParkingLotController
+ * @description Deletes or deactivates a parking lot
+ * @route DELETE /api/parking-lots/:id
+ * @access Private (Owner/Admin)
+ * @param {Object} req - Express request object
+ * @param {string} req.params.id - Parking lot ID to delete/deactivate
+ * @param {Object} req.query - Query parameters
+ * @param {string} [req.query.permanent=false] - If 'true', permanently deletes the parking lot (admin only)
+ * @param {Object} res - Express response object
+ * @returns {Object} Success message and deleted parking lot data
+ */
 exports.deleteParkingLot = async (req, res) => {
   try {
     const { id } = req.params;
@@ -376,7 +469,18 @@ exports.deleteParkingLot = async (req, res) => {
   }
 };
 
-// UTILITY - Get parking lot statistics (Owner/Admin)
+/**
+ * @memberof ParkingLotController
+ * @description Retrieves statistics for a parking lot
+ * @route GET /api/parking-lots/:id/stats
+ * @access Private (Owner/Admin)
+ * @param {Object} req - Express request object
+ * @param {string} req.params.id - Parking lot ID
+ * @param {string} req.user.id - Authenticated user's ID
+ * @param {string} req.user.role - User's role (owner/admin)
+ * @param {Object} res - Express response object
+ * @returns {Object} Parking lot statistics including booking data and revenue
+ */
 exports.getParkingLotStats = async (req, res) => {
   try {
     const { id } = req.params;

@@ -1,122 +1,179 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, MapPin, Clock, Car, CreditCard, Shield, CheckCircle, AlertCircle, DollarSign } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
+import { 
+  ArrowLeft, 
+  MapPin, 
+  Clock, 
+  Car, 
+  CreditCard, 
+  Shield, 
+  CheckCircle, 
+  AlertCircle, 
+  DollarSign,
+  Loader2,
+  Calendar,
+  Smartphone,
+  Car as CarIcon,
+  Clock3,
+  CalendarClock,
+  CheckCircle2,
+  XCircle
+} from 'lucide-react';
 import { useAuth } from '../contexts/SimpleAuthContext';
+import api from '../services/api';
+import { toast } from 'react-hot-toast';
+import { format, addHours, parseISO, isWithinInterval, isBefore, isAfter } from 'date-fns';
 
 const BookingPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
+  
+  // State management
   const [parkingSpace, setParkingSpace] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [availableSlots, setAvailableSlots] = useState([]);
+  const [loading, setLoading] = useState({
+    parking: true,
+    slots: false,
+    booking: false,
+    availability: false
+  });
   const [error, setError] = useState('');
   const [bookingStep, setBookingStep] = useState(1);
   const [bookingStatus, setBookingStatus] = useState('idle');
-  const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [selectedSlot, setSelectedSlot] = useState(null);
   
+  // Form state
   const [formData, setFormData] = useState({
     checkIn: '',
     checkOut: '',
     vehicle: '',
-    contactNumber: '',
+    contactNumber: user?.phone || '',
     duration: 'hourly',
     paymentMethod: 'ecocash',
     specialRequests: '',
-    // Payment details
-    cardNumber: '',
-    expiryDate: '',
-    cvv: '',
-    cardName: '',
-    ecocashNumber: '',
-    onemoneyNumber: ''
+    ecocashNumber: user?.phone || '',
+    onemoneyNumber: user?.phone || ''
   });
 
+  // Pricing state
   const [pricing, setPricing] = useState({
     basePrice: 0,
     serviceFee: 0,
     tax: 0,
     total: 0,
-    hours: 0
+    hours: 0,
+    days: 0
   });
 
   const [validationErrors, setValidationErrors] = useState({});
 
+  // Fetch parking space details and available slots
+  const fetchParkingSpace = useCallback(async () => {
+    try {
+      setLoading(prev => ({ ...prev, parking: true }));
+      setError(null);
+      
+      // If we have pre-filled data from search, use it
+      if (location.state?.parkingSpace) {
+        setParkingSpace(location.state.parkingSpace);
+        await fetchAvailableSlots(location.state.parkingSpace.id, new Date());
+        return;
+      }
+      
+      // Otherwise fetch the parking space by ID
+      const { data, error } = await api.getParkingLot(id);
+      if (error) throw error;
+      if (!data) throw new Error('Parking space not found');
+      
+      setParkingSpace(data);
+      
+      // Fetch available slots for today
+      await fetchAvailableSlots(data.id, new Date());
+    } catch (err) {
+      console.error('Error fetching parking space:', err);
+      setError('Failed to load parking space details. Please try again.');
+      toast.error('Failed to load parking space details');
+    } finally {
+      setLoading(prev => ({ ...prev, parking: false }));
+    }
+  }, [id, location.state]);
+
   useEffect(() => {
     fetchParkingSpace();
-  }, [id]);
+  }, [fetchParkingSpace]);
 
+  // Recalculate pricing when relevant form data changes
   useEffect(() => {
     if (formData.checkIn && formData.checkOut && parkingSpace) {
       calculatePricing();
     }
   }, [formData.checkIn, formData.checkOut, formData.duration, parkingSpace]);
 
-  const fetchParkingSpace = async () => {
-    try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from('parking_lots')
-        .select('*')
-        .eq('id', id)
-        .single();
-
-      if (error) {
-        setError('Failed to load parking space details');
-        console.error('Error fetching parking space:', error);
-        return;
-      }
-
-      if (!data) {
-        setError('Parking space not found');
-        return;
-      }
-
-      setParkingSpace(data);
-    } catch (err) {
-      setError('Failed to load parking space details');
-      console.error('Error:', err);
-    } finally {
-      setLoading(false);
+  // Auto-advance to booking form if we have pre-filled data
+  useEffect(() => {
+    if (location.state?.bookingDetails && bookingStep === 1) {
+      setBookingStep(2);
     }
-  };
+  }, [location.state, bookingStep]);
 
   const calculatePricing = () => {
     if (!formData.checkIn || !formData.checkOut || !parkingSpace) return;
 
     const checkInDate = new Date(formData.checkIn);
     const checkOutDate = new Date(formData.checkOut);
+    
+    // Ensure check-out is after check-in
+    if (checkOutDate <= checkInDate) {
+      setPricing({
+        basePrice: 0,
+        serviceFee: 0,
+        tax: 0,
+        total: 0,
+        hours: 0,
+        days: 0
+      });
+      return;
+    }
+    
     const diffTime = Math.abs(checkOutDate - checkInDate);
     const diffHours = Math.ceil(diffTime / (1000 * 60 * 60));
-
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+    // Calculate base price based on duration type
     let basePrice = 0;
     const hourlyRate = parseFloat(parkingSpace.price_per_hour);
+    const dailyRate = parseFloat(parkingSpace.price_per_day || hourlyRate * 24 * 0.8); // Default to 20% discount for full day
 
     switch (formData.duration) {
       case 'hourly':
         basePrice = diffHours * hourlyRate;
         break;
-      case 'full-day':
-        const days = Math.ceil(diffHours / 24);
-        basePrice = days * hourlyRate * 24 * 0.8; // 20% discount for full day
+      case 'daily':
+        basePrice = diffDays * dailyRate;
         break;
       case 'overnight':
-        basePrice = hourlyRate * 12; // Fixed 12-hour rate
+        // Fixed 12-hour rate with a small discount
+        basePrice = hourlyRate * 12 * 0.9; // 10% discount for overnight
         break;
       default:
         basePrice = diffHours * hourlyRate;
     }
-
-    const serviceFee = basePrice * 0.1; // 10% service fee
-    const tax = (basePrice + serviceFee) * 0.15; // 15% tax
+    
+    // Calculate fees (10% service fee, 5% tax)
+    const serviceFee = basePrice * 0.1;
+    const tax = basePrice * 0.05;
     const total = basePrice + serviceFee + tax;
-
+    
     setPricing({
-      basePrice: basePrice.toFixed(2),
-      serviceFee: serviceFee.toFixed(2),
-      tax: tax.toFixed(2),
-      total: total.toFixed(2),
-      hours: diffHours
+      basePrice: parseFloat(basePrice.toFixed(2)),
+      serviceFee: parseFloat(serviceFee.toFixed(2)),
+      tax: parseFloat(tax.toFixed(2)),
+      total: parseFloat(total.toFixed(2)),
+      hours: diffHours,
+      days: diffDays
     });
   };
 
@@ -226,79 +283,74 @@ const BookingPage = () => {
       return;
     }
 
+    // Handle payment and booking submission
     if (bookingStep === 2) {
-      if (!validateStep(2)) {
-        return;
-      }
-      setBookingStep(3);
-      return;
-    }
+      try {
+        setBookingStatus('processing');
+        
+        // Process payment first
+        const paymentResult = await processPayment();
+        
+        if (!paymentResult.success) {
+          throw new Error(paymentResult.error || 'Payment processing failed');
+        }
 
-    // Step 3 - Process payment and create booking
-    try {
-      setBookingStatus('pending');
-      setError('');
-
-      // Process payment first
-      const paymentResult = await processPayment();
-      
-      if (!paymentResult.success) {
-        throw new Error(paymentResult.error || 'Payment failed');
-      }
-
-      // Create booking in database
-      const { data: bookingData, error: bookingError } = await supabase
-        .from('bookings')
-        .insert([{
-          user_id: user.id,
+        // Create booking
+        const bookingData = {
           parking_lot_id: id,
-          start_time: new Date(formData.checkIn).toISOString(),
-          end_time: new Date(formData.checkOut).toISOString(),
-          vehicle_info: formData.vehicle,
+          user_id: user.id,
+          check_in: formData.checkIn,
+          check_out: formData.checkOut,
+          vehicle: formData.vehicle,
           contact_number: formData.contactNumber,
-          duration_type: formData.duration,
-          payment_method: formData.paymentMethod,
-          special_requests: formData.specialRequests,
+          special_requests: formData.specialRequests || null,
           total_cost: parseFloat(pricing.total),
+          payment_method: formData.paymentMethod,
           status: 'confirmed',
           payment_status: 'paid',
-          transaction_id: paymentResult.transactionId
-        }])
-        .select()
-        .single();
+          transaction_id: paymentResult.transactionId,
+          duration_type: formData.duration
+        };
 
-      if (bookingError) {
-        throw new Error(bookingError.message || 'Failed to create booking');
-      }
+        // Create booking in database
+        const { data: booking, error: bookingError } = await supabase
+          .from('bookings')
+          .insert([bookingData])
+          .select()
+          .single();
 
-      // Update parking lot availability
-      const { error: updateError } = await supabase
-        .from('parking_lots')
-        .update({ 
-          available_spaces: parkingSpace.available_spaces - 1 
-        })
-        .eq('id', id);
+        if (bookingError) {
+          throw new Error(bookingError.message || 'Failed to create booking');
+        }
 
-      if (updateError) {
-        console.error('Failed to update parking lot availability:', updateError);
-      }
+        // Update parking lot availability
+        const { error: updateError } = await supabase
+          .from('parking_lots')
+          .update({ 
+            available_spaces: parkingSpace.available_spaces - 1 
+          })
+          .eq('id', id);
 
-      // Booking successful
+        if (updateError) {
+          console.error('Failed to update parking lot availability:', updateError);
+        }
+
+        // Booking successful
       setBookingStatus('success');
-      
-      // Redirect to user dashboard
+        
+        // Redirect to user dashboard
       setTimeout(() => {
         navigate('/dashboard/user', { 
           state: { 
             message: 'Booking created successfully!', 
-            bookingId: bookingData.id 
-          }
-        });
+            bookingId: booking.id 
+            }
+          });
       }, 3000);
-
-    } catch (err) {
-      setError(err.message || 'Failed to create booking');
-      setBookingStatus('idle');
+      } catch (err) {
+        setError(err.message || 'Failed to create booking');
+        setBookingStatus('idle');
+      }
     }
   };
 

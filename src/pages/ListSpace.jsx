@@ -2,12 +2,14 @@ import React, { useEffect, useState } from "react";
 import { supabase } from "../supabaseClient";
 import ParkingMap from "../components/ParkingMap";
 import LocationService from "../services/LocationService";
+import api from "../services/api";
 
 export default function ListSpace() {
   const [formData, setFormData] = useState({
     name: "",
     location: "",
     price: "",
+    photos: [],
   });
 
   const [submitted, setSubmitted] = useState(false);
@@ -18,14 +20,52 @@ export default function ListSpace() {
   const [mapView, setMapView] = useState('list'); // 'list' or 'map'
   const [searchRadius, setSearchRadius] = useState(5);
   const [locationError, setLocationError] = useState(null);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState([]);
 
-  const placeholderImages = [
-    "https://images.unsplash.com/photo-1604066867775-43f48e3957d7", // rooftop
-    "https://images.unsplash.com/photo-1598515213963-34dbb3f8b4e2", // city lot
-    "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb",    // open lot
-    "https://images.unsplash.com/photo-1525107239900-3d0f4ca2d0c1", // underground
-    "https://images.unsplash.com/photo-1579546929518-9e396f3cc809", // garage
-  ];
+  // Real parking lot images from Unsplash
+  const parkingLotImages = {
+    // Shopping mall/covered parking
+    covered: "https://images.unsplash.com/photo-1590674899484-d5640e854abe?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Multi-level parking garage
+    garage: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Underground parking
+    underground: "https://images.unsplash.com/photo-1525107239900-3d0f4ca2d0c1?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Outdoor/open parking
+    outdoor: "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Premium/luxury parking
+    luxury: "https://images.unsplash.com/photo-1558618047-3c8c76ca7d13?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Street level parking
+    street: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80",
+    // Default fallback
+    default: "https://images.unsplash.com/photo-1590674899484-d5640e854abe?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=2070&q=80"
+  };
+
+  // Function to get appropriate image based on parking lot features
+  const getParkingLotImage = (parkingLot) => {
+    if (parkingLot.image) return parkingLot.image;
+    
+    const features = parkingLot.features || [];
+    const name = parkingLot.name?.toLowerCase() || '';
+    const location = parkingLot.location?.toLowerCase() || '';
+    
+    // Determine image based on features and context
+    if (features.includes('valet_parking') || features.includes('luxury_shopping') || name.includes('borrowdale')) {
+      return parkingLotImages.luxury;
+    } else if (features.includes('covered') || features.includes('shopping_mall_access')) {
+      return parkingLotImages.covered;
+    } else if (features.includes('underground') || name.includes('underground')) {
+      return parkingLotImages.underground;
+    } else if (features.includes('outdoor') || features.includes('event_parking')) {
+      return parkingLotImages.outdoor;
+    } else if (name.includes('garage') || location.includes('garage')) {
+      return parkingLotImages.garage;
+    } else if (location.includes('street') || features.includes('street_parking')) {
+      return parkingLotImages.street;
+    } else {
+      return parkingLotImages.default;
+    }
+  };
 
   // Fetch all parking spaces
   useEffect(() => {
@@ -134,30 +174,123 @@ export default function ListSpace() {
     }));
   };
 
+  // Handle photo upload
+  const handlePhotoUpload = async (e) => {
+    const files = Array.from(e.target.files);
+    if (files.length === 0) return;
+
+    setUploadingPhotos(true);
+    const uploadedPhotos = [];
+    const previews = [];
+
+    try {
+      for (const file of files) {
+        // Create preview
+        const previewUrl = URL.createObjectURL(file);
+        previews.push(previewUrl);
+
+        // Upload to Supabase Storage
+        const fileExt = file.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+        const filePath = `parking-photos/${fileName}`;
+
+        const { data, error } = await supabase.storage
+          .from('parking-images')
+          .upload(filePath, file);
+
+        if (error) {
+          console.error('Upload error:', error);
+          // Fallback to placeholder image
+          uploadedPhotos.push(placeholderImages[Math.floor(Math.random() * placeholderImages.length)]);
+        } else {
+          // Get public URL
+          const { data: { publicUrl } } = supabase.storage
+            .from('parking-images')
+            .getPublicUrl(filePath);
+          
+          uploadedPhotos.push(publicUrl);
+        }
+      }
+
+      setFormData(prev => ({
+        ...prev,
+        photos: [...prev.photos, ...uploadedPhotos]
+      }));
+      setPhotoPreview(prev => [...prev, ...previews]);
+
+    } catch (error) {
+      console.error('Photo upload error:', error);
+      alert('Some photos failed to upload. Using placeholder images instead.');
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
+  // Remove photo
+  const removePhoto = (index) => {
+    setFormData(prev => ({
+      ...prev,
+      photos: prev.photos.filter((_, i) => i !== index)
+    }));
+    setPhotoPreview(prev => prev.filter((_, i) => i !== index));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const randomImage =
-      placeholderImages[Math.floor(Math.random() * placeholderImages.length)];
+    // Use uploaded photos or fallback to placeholder
+    const imageToUse = formData.photos.length > 0 
+      ? formData.photos[0] 
+      : placeholderImages[Math.floor(Math.random() * placeholderImages.length)];
 
-    const { error } = await supabase.from("parking_spaces").insert([
-      {
-        name: formData.name,
-        location: formData.location,
-        price: parseFloat(formData.price) || 3,
-        image: randomImage,
-      },
-    ]);
+    try {
+      // Try backend first
+      try {
+        await api.createParkingLot({
+          name: formData.name,
+          location: formData.location,
+          price_per_hour: parseFloat(formData.price) || 3,
+          total_spaces: 10, // Default value
+          image: imageToUse,
+          photos: formData.photos, // Send all photos
+        });
+        
+        console.log("Space created via backend API");
+        alert("Your parking space has been listed successfully!");
+      } catch (apiError) {
+        console.log("Backend not available, falling back to Supabase...");
+        
+        // Fallback to Supabase - use parking_lots table instead of parking_spaces
+        const { error } = await supabase.from("parking_lots").insert([
+          {
+            name: formData.name,
+            location: formData.location,
+            price_per_hour: parseFloat(formData.price) || 3,
+            total_spaces: 10,
+            available_spaces: 10,
+            image: imageToUse,
+            photos: formData.photos,
+            is_active: true
+          },
+        ]);
 
-    if (error) {
-      console.error("Insert error:", error.message);
-      alert("Failed to list your space. Please try again.");
-      return;
+        if (error) {
+          console.error("Insert error:", error.message);
+          alert("Failed to list your space. Please try again.");
+          return;
+        }
+        
+        alert("Your parking space has been listed successfully!");
+      }
+      
+      setFormData({ name: "", location: "", price: "", photos: [] });
+      setPhotoPreview([]);
+      setSubmitted(true);
+      setTimeout(() => setSubmitted(false), 500);
+    } catch (error) {
+      console.error("Unexpected error:", error);
+      alert("An unexpected error occurred. Please try again.");
     }
-
-    setFormData({ name: "", location: "", price: "" });
-    setSubmitted(true);
-    setTimeout(() => setSubmitted(false), 500);
   };
 
   // Handle parking space click from map
@@ -223,6 +356,53 @@ export default function ListSpace() {
                   className="input-responsive"
                   placeholder="e.g. Mufakose, Harare or 123 High Street"
                 />
+              </div>
+            </div>
+
+            {/* Photo Upload Section */}
+            <div>
+              <label className="block mb-1 sm:mb-2 font-medium text-sm sm:text-base">
+                Photos (Optional)
+              </label>
+              <div className="space-y-4">
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  onChange={handlePhotoUpload}
+                  disabled={uploadingPhotos}
+                  className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                />
+                
+                {uploadingPhotos && (
+                  <div className="text-blue-600 text-sm">Uploading photos...</div>
+                )}
+                
+                {/* Photo Preview */}
+                {photoPreview.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {photoPreview.map((preview, index) => (
+                      <div key={index} className="relative">
+                        <img
+                          src={preview}
+                          alt={`Preview ${index + 1}`}
+                          className="w-full h-20 object-cover rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removePhoto(index)}
+                          className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs hover:bg-red-600"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                
+                <p className="text-xs text-gray-500">
+                  Upload up to 5 photos to showcase your parking space. Supported formats: JPG, PNG, GIF
+                </p>
               </div>
             </div>
 
@@ -341,13 +521,14 @@ export default function ListSpace() {
                       className="border rounded shadow-sm hover:shadow-md transition cursor-pointer"
                       onClick={() => handleParkingSpaceClick(space)}
                     >
-                      {space.image && (
-                        <img
-                          src={space.image}
-                          alt={space.name}
-                          className="w-full h-40 object-cover"
-                        />
-                      )}
+                      <img
+                        src={getParkingLotImage(space)}
+                        alt={space.name}
+                        className="w-full h-40 object-cover"
+                        onError={(e) => {
+                          e.target.src = parkingLotImages.default;
+                        }}
+                      />
                       <div className="p-4">
                         <h3 className="text-lg font-bold">{space.name}</h3>
                         <p className="text-gray-600">{space.location}</p>

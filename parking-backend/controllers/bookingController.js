@@ -459,3 +459,283 @@ exports.getParkingLotBookings = async (req, res) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 };
+
+// Get user booking statistics
+exports.getUserBookingStats = async (req, res) => {
+  try {
+    const user_id = req.user.id;
+
+    // Get booking counts by status
+    const { data: statusStats, error: statusError } = await supabase
+      .from('bookings')
+      .select('status')
+      .eq('user_id', user_id);
+
+    if (statusError) {
+      console.error('Get booking stats error:', statusError);
+      return res.status(500).json({ error: 'Failed to fetch booking statistics' });
+    }
+
+    // Calculate statistics
+    const stats = {
+      total: statusStats.length,
+      active: statusStats.filter(b => b.status === 'active').length,
+      completed: statusStats.filter(b => b.status === 'completed').length,
+      cancelled: statusStats.filter(b => b.status === 'cancelled').length
+    };
+
+    // Get total amount spent
+    const { data: costData, error: costError } = await supabase
+      .from('bookings')
+      .select('total_cost')
+      .eq('user_id', user_id)
+      .in('status', ['completed', 'active']);
+
+    if (!costError && costData) {
+      stats.totalSpent = costData.reduce((sum, booking) => sum + (booking.total_cost || 0), 0);
+    } else {
+      stats.totalSpent = 0;
+    }
+
+    res.json(stats);
+  } catch (err) {
+    console.error('Get user booking stats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Search bookings by date range and other filters
+exports.searchBookings = async (req, res) => {
+  try {
+    const user_id = req.user.id;
+    const { start_date, end_date, status, parking_lot_id } = req.query;
+
+    let query = supabase
+      .from('bookings')
+      .select(`
+        *,
+        parking_lots (
+          name,
+          location,
+          price_per_hour
+        )
+      `)
+      .eq('user_id', user_id)
+      .order('start_time', { ascending: false });
+
+    // Apply filters
+    if (start_date) {
+      query = query.gte('start_time', start_date);
+    }
+
+    if (end_date) {
+      query = query.lte('start_time', end_date);
+    }
+
+    if (status) {
+      query = query.eq('status', status);
+    }
+
+    if (parking_lot_id) {
+      query = query.eq('parking_lot_id', parking_lot_id);
+    }
+
+    const { data: bookings, error } = await query;
+
+    if (error) {
+      console.error('Search bookings error:', error);
+      return res.status(500).json({ error: 'Failed to search bookings' });
+    }
+
+    res.json(bookings);
+  } catch (err) {
+    console.error('Search bookings error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Get all bookings (admin function)
+exports.getAllBookings = async (req, res) => {
+  try {
+    const { status, date, parking_lot_id, limit = 50, offset = 0 } = req.query;
+
+    let query = supabase
+      .from('bookings')
+      .select(`
+        *,
+        users (
+          name,
+          email
+        ),
+        parking_lots (
+          name,
+          location,
+          price_per_hour
+        )
+      `)
+      .order('created_at', { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    // Apply filters
+    if (status) {
+      query = query.eq('status', status);
+    }
+
+    if (parking_lot_id) {
+      query = query.eq('parking_lot_id', parking_lot_id);
+    }
+
+    if (date) {
+      const startOfDay = new Date(date);
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date(date);
+      endOfDay.setHours(23, 59, 59, 999);
+      
+      query = query
+        .gte('start_time', startOfDay.toISOString())
+        .lte('start_time', endOfDay.toISOString());
+    }
+
+    const { data: bookings, error } = await query;
+
+    if (error) {
+      console.error('Get all bookings error:', error);
+      return res.status(500).json({ error: 'Failed to fetch bookings' });
+    }
+
+    // Get total count for pagination
+    let countQuery = supabase
+      .from('bookings')
+      .select('id', { count: 'exact', head: true });
+
+    if (status) countQuery = countQuery.eq('status', status);
+    if (parking_lot_id) countQuery = countQuery.eq('parking_lot_id', parking_lot_id);
+    if (date) {
+      const startOfDay = new Date(date);
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date(date);
+      endOfDay.setHours(23, 59, 59, 999);
+      
+      countQuery = countQuery
+        .gte('start_time', startOfDay.toISOString())
+        .lte('start_time', endOfDay.toISOString());
+    }
+
+    const { count } = await countQuery;
+
+    res.json({
+      bookings,
+      pagination: {
+        total: count,
+        limit: parseInt(limit),
+        offset: parseInt(offset),
+        hasMore: count > (parseInt(offset) + parseInt(limit))
+      }
+    });
+  } catch (err) {
+    console.error('Get all bookings error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Update booking status (admin function)
+exports.updateBookingStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!status || !['active', 'completed', 'cancelled'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status. Must be active, completed, or cancelled' });
+    }
+
+    // Get existing booking
+    const { data: existingBooking, error: fetchError } = await supabase
+      .from('bookings')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (fetchError || !existingBooking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    // Update booking status
+    const { data: updatedBooking, error: updateError } = await supabase
+      .from('bookings')
+      .update({ status })
+      .eq('id', id)
+      .select(`
+        *,
+        users (
+          name,
+          email
+        ),
+        parking_lots (
+          name,
+          location,
+          price_per_hour
+        )
+      `)
+      .single();
+
+    if (updateError) {
+      console.error('Update booking status error:', updateError);
+      return res.status(500).json({ error: 'Failed to update booking status' });
+    }
+
+    // Handle space availability changes
+    if (existingBooking.status !== status) {
+      const { data: parkingLot } = await supabase
+        .from('parking_lots')
+        .select('available_spaces')
+        .eq('id', existingBooking.parking_lot_id)
+        .single();
+
+      if (parkingLot) {
+        let spaceChange = 0;
+        
+        // If changing from active to cancelled/completed, free up space
+        if (existingBooking.status === 'active' && (status === 'cancelled' || status === 'completed')) {
+          spaceChange = 1;
+        }
+        // If changing from cancelled/completed to active, occupy space
+        else if ((existingBooking.status === 'cancelled' || existingBooking.status === 'completed') && status === 'active') {
+          spaceChange = -1;
+        }
+
+        if (spaceChange !== 0) {
+          await supabase
+            .from('parking_lots')
+            .update({ available_spaces: parkingLot.available_spaces + spaceChange })
+            .eq('id', existingBooking.parking_lot_id);
+
+          // Broadcast real-time update
+          try {
+            websocketService.broadcastParkingUpdate(existingBooking.parking_lot_id, {
+              available_spaces: parkingLot.available_spaces + spaceChange,
+              action: 'admin_status_update'
+            });
+          } catch (wsError) {
+            console.error('Failed to broadcast parking update:', wsError);
+          }
+        }
+      }
+    }
+
+    // Broadcast booking status update
+    try {
+      websocketService.broadcastBookingUpdate(existingBooking.user_id, id, {
+        status: status,
+        action: 'admin_status_update',
+        booking: updatedBooking
+      });
+    } catch (wsError) {
+      console.error('Failed to broadcast booking update:', wsError);
+    }
+
+    res.json(updatedBooking);
+  } catch (err) {
+    console.error('Update booking status error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};

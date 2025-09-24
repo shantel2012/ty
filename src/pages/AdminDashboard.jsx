@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Eye, Edit, Trash2, CheckCircle, XCircle, Ban, Users, Car, Calendar, DollarSign } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import api from '../services/api';
+import BackendStatus from '../components/BackendStatus';
 
 const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState('overview');
@@ -24,44 +26,74 @@ const AdminDashboard = () => {
   const fetchAllData = async () => {
     setLoading(true);
     try {
-      // Fetch parking lots
-      const { data: parkingData, error: parkingError } = await supabase
-        .from('parking_lots')
-        .select('*')
-        .order('created_at', { ascending: false });
+      let parkingData = [];
+      let userData = [];
+      let bookingData = [];
 
-      if (parkingError) throw parkingError;
+      // Try backend first for parking lots
+      try {
+        parkingData = await api.getParkingLots();
+        console.log('Admin: Parking lots fetched from backend');
+      } catch (apiError) {
+        console.log('Backend not available for parking lots, falling back to Supabase...');
+        const { data, error } = await supabase
+          .from('parking_lots')
+          .select('*')
+          .order('created_at', { ascending: false });
+        
+        if (!error) parkingData = data || [];
+      }
 
-      // Fetch users (you might need to adjust this based on your user table structure)
-      const { data: userData, error: userError } = await supabase
-        .from('users')
-        .select('*')
-        .order('created_at', { ascending: false });
+      // Try backend for users
+      try {
+        userData = await api.getAllUsers();
+        console.log('Admin: Users fetched from backend');
+      } catch (apiError) {
+        console.log('Backend not available for users, falling back to Supabase...');
+        try {
+          const { data: usersResult, error: userError } = await supabase
+            .from('users')
+            .select('*')
+            .order('created_at', { ascending: false });
 
-      if (userError) console.error('Error fetching users:', userError);
+          if (!userError) userData = usersResult || [];
+        } catch (userError) {
+          console.error('Error fetching users:', userError);
+        }
+      }
 
-      // Fetch bookings
-      const { data: bookingData, error: bookingError } = await supabase
-        .from('bookings')
-        .select(`
-          *,
-          users(name, email),
-          parking_lots(name, location)
-        `)
-        .order('created_at', { ascending: false });
+      // Try backend for bookings
+      try {
+        bookingData = await api.getAllBookings();
+        console.log('Admin: Bookings fetched from backend');
+      } catch (apiError) {
+        console.log('Backend not available for bookings, falling back to Supabase...');
+        try {
+          const { data: bookingsResult, error: bookingError } = await supabase
+            .from('bookings')
+            .select(`
+              *,
+              users(name, email),
+              parking_lots(name, location)
+            `)
+            .order('created_at', { ascending: false });
 
-      if (bookingError) console.error('Error fetching bookings:', bookingError);
+          if (!bookingError) bookingData = bookingsResult || [];
+        } catch (bookingError) {
+          console.error('Error fetching bookings:', bookingError);
+        }
+      }
 
-      setParkingLots(parkingData || []);
-      setUsers(userData || []);
-      setBookings(bookingData || []);
+      setParkingLots(parkingData);
+      setUsers(userData);
+      setBookings(bookingData);
 
       // Calculate stats
-      const totalRevenue = (bookingData || []).reduce((sum, booking) => sum + (booking.total_cost || 0), 0);
+      const totalRevenue = bookingData.reduce((sum, booking) => sum + (booking.total_cost || 0), 0);
       setStats({
-        totalUsers: (userData || []).length,
-        totalParkingLots: (parkingData || []).length,
-        totalBookings: (bookingData || []).length,
+        totalUsers: userData.length,
+        totalParkingLots: parkingData.length,
+        totalBookings: bookingData.length,
         totalRevenue: totalRevenue
       });
 

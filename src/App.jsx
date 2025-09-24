@@ -16,6 +16,8 @@ import ListSpace from "./pages/ListSpace";
 import Search from "./pages/Search";
 import ProfilePage from "./pages/ProfilePage";
 import MapDemo from "./components/MapDemo";
+import RoleSelectionPage from "./pages/RoleSelectionPage";
+import EmailConfirmationPage from "./pages/EmailConfirmationPage";
 import { AuthProvider } from "./contexts/SimpleAuthContext";
 import RoleRoute from "./components/RoleRoute";
 
@@ -35,6 +37,8 @@ const App = () => {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          <Route path="/select-role" element={<RoleSelectionPage />} />
+          <Route path="/confirm-email" element={<EmailConfirmationPage />} />
           <Route path="/how-it-works" element={<HowitWorks />} />
           <Route path="/search" element={<Search />} />
 

@@ -59,11 +59,11 @@ const LandingPage = () => {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Hero Section */}
-      <section className="bg-gradient-to-br from-blue-600 to-blue-800 text-white section-spacing">
+      <section className="bg-gradient-to-br from-blue-600 to-blue-800 text-white hero-spacing">
         <div className="container-responsive">
           <div className="text-center">
-            <h1 className="text-responsive-xl font-bold content-spacing">
-              Find Parking <span className="text-blue-200">Anywhere</span>
+            <h1 className="text-responsive-xl font-extraextrabold tracking-tight tracking-tight content-spacing">
+              Find Park <span className="text-blue-200">Anywhere</span>
             </h1>
             <p className="text-responsive-md mb-8 sm:mb-12 text-blue-100 max-w-3xl mx-auto">
               Rent parking spaces by the hour, day, or month from local hosts

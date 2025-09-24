@@ -1,65 +1,97 @@
 // src/pages/Signup.jsx
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "react-hot-toast";
+import { supabase } from "../supabaseClient";
 
 export default function Signup() {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [formData, setFormData] = useState({
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+    phone: "",
+    role: "user", // default role
+  });
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [success, setSuccess] = useState(null);
+  const [error, setError] = useState("");
   const navigate = useNavigate();
 
+  // Handle input changes
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  // Set role (user/owner)
+  const setUserRole = (role) => {
+    setFormData((prev) => ({ ...prev, role }));
+  };
+
+  // Submit signup form
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(null);
-    setSuccess(null);
+    setError("");
 
-    if (password !== confirmPassword) {
-      setError("Passwords do not match");
-      return;
-    }
+    const { name, email, password, confirmPassword, phone } = formData;
 
-    if (!name.trim()) {
-      setError("Name is required");
-      return;
-    }
-
-    if (!email.trim()) {
-      setError("Email is required");
-      return;
-    }
-
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters long");
-      return;
-    }
+    if (!name.trim()) return setError("Name is required");
+    if (!email.trim()) return setError("Email is required");
+    if (password.length < 6) return setError("Password must be at least 6 characters");
+    if (password !== confirmPassword) return setError("Passwords do not match");
 
     setLoading(true);
 
     try {
-      const response = await fetch('http://localhost:4000/signup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      // 🔹 Create user in Supabase Auth
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: name.trim(),
+            phone: phone.trim(),
+            role: formData.role,
+          },
         },
-        body: JSON.stringify({ name, email, password }),
       });
 
-      const data = await response.json();
+      if (signUpError) throw signUpError;
 
-      if (!response.ok) {
-        throw new Error(data.error || 'Signup failed');
+      // 🔹 Insert into profiles table
+      if (signUpData?.user) {
+        const { error: profileError } = await supabase.from("profiles").insert([
+          {
+            id: signUpData.user.id, // link with auth.users
+            email: email.trim(),
+            full_name: name.trim(),
+            phone: phone.trim(),
+            role: formData.role,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+
+        if (profileError) {
+          console.warn("Profile creation error:", profileError.message);
+        }
       }
 
-      setSuccess("Signup successful! You can now log in.");
-      // Redirect after a short delay
-      setTimeout(() => navigate("/login"), 1500);
+      toast.success("Account created successfully!");
 
+      // 🔹 Redirect based on role
+      if (formData.role === "owner") {
+        navigate("/owner-dashboard");
+      } else {
+        navigate("/user-dashboard");
+      }
     } catch (err) {
-      setError(err.message);
+      console.error("Signup error:", err);
+      const msg =
+        err.message?.includes("already registered")
+          ? "This email is already registered. Please log in."
+          : err.message || "Failed to create account";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -69,23 +101,24 @@ export default function Signup() {
     <div className="min-h-screen bg-gray-50 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
         <div>
-          <h2 className="mt-6 text-center text-responsive-lg font-bold text-gray-900">
+          <h2 className="mt-6 text-center text-lg font-bold text-gray-900">
             Create your account
           </h2>
           <p className="mt-2 text-center text-sm text-gray-600">
-            Or{' '}
+            Or{" "}
             <button
               type="button"
               onClick={() => navigate("/login")}
-              className="font-medium text-blue-600 hover:text-blue-500 transition-colors underline bg-transparent border-none cursor-pointer"
+              className="font-medium text-blue-600 hover:text-blue-500 underline"
             >
               sign in to your existing account
             </button>
           </p>
         </div>
-        
+
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
           <div className="space-y-4">
+            {/* Full Name */}
             <div>
               <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1">
                 Full Name
@@ -94,15 +127,15 @@ export default function Signup() {
                 id="name"
                 name="name"
                 type="text"
-                autoComplete="name"
                 required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={formData.name}
+                onChange={handleChange}
                 className="input-responsive"
                 placeholder="Enter your full name"
               />
             </div>
 
+            {/* Email */}
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
                 Email address
@@ -111,15 +144,15 @@ export default function Signup() {
                 id="email"
                 name="email"
                 type="email"
-                autoComplete="email"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={formData.email}
+                onChange={handleChange}
                 className="input-responsive"
                 placeholder="Enter your email"
               />
             </div>
-            
+
+            {/* Password */}
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
                 Password
@@ -128,15 +161,15 @@ export default function Signup() {
                 id="password"
                 name="password"
                 type="password"
-                autoComplete="new-password"
                 required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                value={formData.password}
+                onChange={handleChange}
                 className="input-responsive"
                 placeholder="Create a password (min. 6 characters)"
               />
             </div>
 
+            {/* Confirm Password */}
             <div>
               <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 mb-1">
                 Confirm Password
@@ -145,33 +178,59 @@ export default function Signup() {
                 id="confirmPassword"
                 name="confirmPassword"
                 type="password"
-                autoComplete="new-password"
                 required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                value={formData.confirmPassword}
+                onChange={handleChange}
                 className="input-responsive"
-                placeholder="Confirm your password"
+                placeholder="Confirm Password"
               />
+            </div>
+
+            {/* Role Selection */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                I am signing up as a
+              </label>
+              <div className="grid grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  onClick={() => setUserRole("user")}
+                  className={`py-3 px-4 rounded-lg border-2 transition-colors ${
+                    formData.role === "user"
+                      ? "border-blue-600 bg-blue-50 text-blue-700 font-medium"
+                      : "border-gray-300 hover:border-gray-400"
+                  }`}
+                >
+                  👤 Regular User
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserRole("owner")}
+                  className={`py-3 px-4 rounded-lg border-2 transition-colors ${
+                    formData.role === "owner"
+                      ? "border-blue-600 bg-blue-50 text-blue-700 font-medium"
+                      : "border-gray-300 hover:border-gray-400"
+                  }`}
+                >
+                  🏢 Parking Owner
+                </button>
+              </div>
             </div>
           </div>
 
+          {/* Error Message */}
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
               {error}
             </div>
           )}
 
-          {success && (
-            <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg text-sm">
-              {success}
-            </div>
-          )}
-
+          {/* Submit Button */}
           <div>
             <button
               type="submit"
               disabled={loading}
-              className="btn-responsive w-full bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              className="btn-responsive w-full bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center"
             >
               {loading ? (
                 <>
@@ -179,20 +238,9 @@ export default function Signup() {
                   Creating account...
                 </>
               ) : (
-                'Create account'
+                "Create account"
               )}
             </button>
-          </div>
-
-          <div className="text-center text-xs text-gray-500">
-            By creating an account, you agree to our{' '}
-            <a href="#" className="text-blue-600 hover:text-blue-500 underline">
-              Terms of Service
-            </a>{' '}
-            and{' '}
-            <a href="#" className="text-blue-600 hover:text-blue-500 underline">
-              Privacy Policy
-            </a>
           </div>
         </form>
       </div>
